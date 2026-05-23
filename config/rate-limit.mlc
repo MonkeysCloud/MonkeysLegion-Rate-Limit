@@ -1,0 +1,138 @@
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# Rate Limit Configuration
+# MonkeysLegion Framework — Rate Limit Package
+#
+# Copy this file to your project's config/ directory as rate-limit.mlc
+# and customize the values via environment variables or direct edits.
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+rate_limit {
+    #
+    #--------------------------------------------------------------------------
+    # Global Defaults
+    #--------------------------------------------------------------------------
+    #
+    # These apply to every #[RateLimit] attribute that does not
+    # override them explicitly. Think of them as the "base policy."
+    #
+    max_attempts   = ${RATE_LIMIT_MAX_ATTEMPTS:-60}
+    window_seconds = ${RATE_LIMIT_WINDOW_SECONDS:-60}
+    algorithm      = ${RATE_LIMIT_ALGORITHM:-token_bucket}
+    by             = ${RATE_LIMIT_BY:-ip}
+    cost           = ${RATE_LIMIT_COST:-1}
+
+    #
+    #--------------------------------------------------------------------------
+    # Storage Backend
+    #--------------------------------------------------------------------------
+    #
+    # Supported drivers: "redis", "memory"
+    #
+    # Production: always use "redis".
+    # Development: "memory" works without Redis but is single-process.
+    #
+    storage {
+        driver = ${RATE_LIMIT_STORAGE:-redis}
+
+        redis {
+            host     = ${REDIS_HOST:-127.0.0.1}
+            port     = ${REDIS_PORT:-6379}
+            username = ${REDIS_USERNAME:-null}
+            password = ${REDIS_PASSWORD:-null}
+            database = ${REDIS_RATE_LIMIT_DB:-1}
+            timeout  = ${REDIS_TIMEOUT:-2.0}
+            prefix   = ${RATE_LIMIT_KEY_PREFIX:-ml_rl:}
+        }
+    }
+
+    #
+    #--------------------------------------------------------------------------
+    # Resilience — Fail-Open / Circuit Breaker
+    #--------------------------------------------------------------------------
+    #
+    # What happens when Redis goes down?
+    #
+    #   fail_open = true  → Requests pass through (no rate limiting)
+    #   fail_open = false → All requests get 429 (maximum security)
+    #
+    # The circuit breaker avoids hammering a dead Redis:
+    #   After `circuit_threshold` consecutive failures, the circuit opens
+    #   and skips Redis entirely for `circuit_recovery_seconds`.
+    #
+    resilience {
+        enabled                  = ${RATE_LIMIT_RESILIENCE:-true}
+        fail_open                = ${RATE_LIMIT_FAIL_OPEN:-true}
+        fallback_driver          = ${RATE_LIMIT_FALLBACK:-memory}
+        circuit_threshold        = ${RATE_LIMIT_CIRCUIT_THRESHOLD:-3}
+        circuit_recovery_seconds = ${RATE_LIMIT_CIRCUIT_RECOVERY:-30}
+    }
+
+    #
+    #--------------------------------------------------------------------------
+    # IP Resolution
+    #--------------------------------------------------------------------------
+    #
+    # Trusted proxies for X-Forwarded-For header parsing.
+    # Set hash_ips = true for GDPR-compliant IP anonymization.
+    #
+    ip {
+        trusted_proxies = ${RATE_LIMIT_TRUSTED_PROXIES:-null}
+        hash_ips        = ${RATE_LIMIT_HASH_IPS:-false}
+    }
+
+    #
+    #--------------------------------------------------------------------------
+    # Named Limiters
+    #--------------------------------------------------------------------------
+    #
+    # Define reusable rate limit policies by name.
+    # Reference them in attributes with #[RateLimit(limiter: 'api')].
+    #
+    limiters {
+        api {
+            max_attempts   = ${RATE_LIMIT_API_MAX:-100}
+            window_seconds = ${RATE_LIMIT_API_WINDOW:-60}
+            algorithm      = token_bucket
+            by             = ip
+        }
+
+        auth {
+            max_attempts   = ${RATE_LIMIT_AUTH_MAX:-5}
+            window_seconds = ${RATE_LIMIT_AUTH_WINDOW:-300}
+            algorithm      = sliding_window
+            by             = ip
+        }
+
+        uploads {
+            max_attempts   = ${RATE_LIMIT_UPLOADS_MAX:-10}
+            window_seconds = ${RATE_LIMIT_UPLOADS_WINDOW:-3600}
+            algorithm      = token_bucket
+            by             = user+route
+            cost           = 5
+        }
+    }
+
+    #
+    #--------------------------------------------------------------------------
+    # Telemetry
+    #--------------------------------------------------------------------------
+    #
+    # Emit metrics to the MonkeysLegion Telemetry package.
+    # Counters: ml_rate_limit_allowed_total, ml_rate_limit_denied_total
+    #
+    telemetry {
+        enabled = ${RATE_LIMIT_TELEMETRY:-true}
+    }
+
+    #
+    #--------------------------------------------------------------------------
+    # Response Customization
+    #--------------------------------------------------------------------------
+    #
+    # Customize the 429 Too Many Requests response.
+    #
+    response {
+        message = ${RATE_LIMIT_RESPONSE_MESSAGE:-Too many requests. Please try again later.}
+        include_headers = ${RATE_LIMIT_INCLUDE_HEADERS:-true}
+    }
+}

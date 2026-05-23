@@ -1,0 +1,8 @@
+parameters:
+    level: 9
+    paths:
+        - src
+    treatPhpDocTypesAsCertain: false
+    reportUnmatchedIgnoredErrors: false
+    ignoreErrors:
+        - '#Parameter \#1 .* of method Redis::eval\(\) expects string, string given#'
