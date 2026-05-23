@@ -341,6 +341,26 @@ if (RateLimiter::tooManyAttempts('api:10.0.0.1', 100, 60)) {
 RateLimiter::clear('login:192.168.1.1');
 ```
 
+### From Attribute (Standalone)
+
+Use `fromAttribute()` to evaluate rate limits from a `#[RateLimit]` attribute without the middleware:
+
+```php
+use MonkeysLegion\RateLimit\Attributes\RateLimit;
+use MonkeysLegion\RateLimit\Algorithm;
+
+$attr    = new RateLimit(maxAttempts: 100, windowSeconds: 60, by: 'ip+route');
+$result  = $manager->fromAttribute($attr, $request);
+
+if (!$result->allowed) {
+    // Handle rate limit exceeded
+}
+
+// Works with named limiters too
+$attr   = new RateLimit(limiter: 'api');
+$result = $manager->fromAttribute($attr, $request);
+```
+
 ---
 
 ## Redis Unavailability — Resilient Storage
@@ -475,11 +495,14 @@ Best for strict rate limiting with precise request counting.
 
 ## Response Headers
 
+Follows RFC 6585 + [draft-ietf-httpapi-ratelimit-headers](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/).
+
 On successful requests:
 ```
 X-RateLimit-Limit: 60
 X-RateLimit-Remaining: 42
 X-RateLimit-Reset: 1716350400
+X-RateLimit-Policy: 60;w=60
 ```
 
 On rate-limited requests (429):
@@ -487,7 +510,37 @@ On rate-limited requests (429):
 X-RateLimit-Limit: 60
 X-RateLimit-Remaining: 0
 X-RateLimit-Reset: 1716350400
+X-RateLimit-Policy: 60;w=60
 Retry-After: 30
+```
+
+| Header | Description |
+|--------|-------------|
+| `X-RateLimit-Limit` | Maximum requests allowed in the window |
+| `X-RateLimit-Remaining` | Requests remaining in the current window |
+| `X-RateLimit-Reset` | Unix timestamp when the window resets |
+| `X-RateLimit-Policy` | Limit and window in `{limit};w={seconds}` format (draft spec) |
+| `Retry-After` | Seconds until next request is allowed (only on 429) |
+
+## Telemetry Metrics
+
+When telemetry is enabled, the middleware emits the following metrics via the callback:
+
+| Metric | Type | Labels |
+|--------|------|--------|
+| `ml_rate_limit_allowed_total` | Counter | `resolver`, `algorithm` |
+| `ml_rate_limit_denied_total` | Counter | `resolver`, `algorithm` |
+| `ml_rate_limit_remaining` | Gauge | `resolver`, `algorithm`, `remaining`, `limit` |
+
+```php
+// Custom telemetry callback example
+$middleware = new RateLimitMiddleware($manager, metricsCallback: function (
+    string $metricName,
+    array $labels,
+): void {
+    // Emit to Prometheus, StatsD, or any monitoring backend
+    Telemetry::counter($metricName, $labels);
+});
 ```
 
 ## Requirements
